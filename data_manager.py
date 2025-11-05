@@ -4,8 +4,7 @@ import xml.etree.ElementTree as ET
 from xml.dom import minidom
 from typing import Dict, Optional, List
 
-# Импорты на верхнем уровне - АБСОЛЮТНЫЕ
-# Импортируем сам модуль models, а не из него
+# Импорты на верхнем уровне
 import models
 from exceptions import DataValidationError
 
@@ -14,22 +13,52 @@ class DataManager:
     def __init__(self):
         self.storage: Dict[str, Dict[int, object]] = {}
 
+    # --- НОВЫЙ ВСПОМОГАТЕЛЬНЫЙ МЕТОД (УНИФИЦИРОВАННЫЙ) ---
+    @staticmethod
+    def _get_primary_id_name(cls_name: str) -> str:
+        """
+        Возвращает правильное имя первичного ID, обрабатывая классы-исключения.
+        (Идентично методу в BaseModel)
+        """
+        if cls_name == 'HistoryEntry':
+            return 'history_id'
+        elif cls_name == 'PaymentMethod':
+            return 'method_id'
+        elif cls_name == 'SubscriptionPlan':
+            return 'plan_id'
+        # Для всех остальных: User, Movie, Genre, Actor, Review...
+        return f"{cls_name.lower()}_id"
+
+    # --- НОВЫЙ ВСПОМОГАТЕЛЬНЫЙ МЕТОД (ДЛЯ RELINK) ---
+    @staticmethod
+    def _get_class_name_from_id_key(key: str) -> str:
+        """Определяет имя класса из ключа ID/ID-списка (например, 'history_ids' -> 'HistoryEntry')."""
+
+        base_name = ""
+        if key.endswith('_ids'):
+            base_name = key[:-4]  # Удаляем '_ids'
+        elif key.endswith('_id'):
+            base_name = key[:-3]  # Удаляем '_id'
+        else:
+            return ""
+
+        # Обработка исключений, где Title-case не работает
+        if base_name == 'history':
+            return 'HistoryEntry'
+        if base_name == 'reviewer':  # 'reviewer_id' -> 'User'
+            return 'User'
+
+        # Стандартное преобразование: 'genre' -> 'Genre'
+        return base_name.title()
+
+    # --- ИСПРАВЛЕННЫЙ МЕТОД ADD ---
     def add(self, obj: object):
         """Добавляет объект в хранилище, используя его ID, с учетом именований."""
         class_name = obj.__class__.__name__
 
-        # Определяем имя ID атрибута, учитывая многословные имена классов
-        if class_name == 'HistoryEntry':
-            id_attr_name = 'history_id'
-        elif class_name == 'PaymentMethod':
-            id_attr_name = 'method_id'
-        elif class_name == 'SubscriptionPlan':
-            id_attr_name = 'plan_id'  # Также исправляем для SubscriptionPlan
-        else:
-            # Для остальных: User, Movie, Genre, Actor, etc.
-            id_attr_name = f"{class_name.lower()}_id"
+        # Используем новый унифицированный helper
+        id_attr_name = DataManager._get_primary_id_name(class_name)
 
-        # Пытаемся получить ID по определенному имени
         try:
             obj_id = getattr(obj, id_attr_name)
         except AttributeError:
@@ -53,56 +82,58 @@ class DataManager:
             all_objs.extend(list(class_storage.values()))
         return all_objs
 
-    # Поскольку to_dict теперь в BaseModel, мы его здесь не дублируем
-
+    # --- ИСПРАВЛЕННЫЙ МЕТОД _RELINK_OBJECTS ---
     def _relink_objects(self, obj: object, obj_data: dict):
-        """Восстанавливает связи между объектами после десериализации."""
-
+        """Восстанавливает объектные связи (заменяет ID на объекты) на Шаге 2."""
         for key, value in obj_data.items():
-            if key.endswith('_id') and key != f"{obj.__class__.__name__.lower()}_id":
-                # Одиночная связь (например, movie.director_id)
-                # target_class_name должен быть в единственном числе и с заглавной буквы
-                target_class_name = key.replace('_id', '').title()
+
+            # --- 1. Восстановление одиночных связей (genre_id, director_id) ---
+
+            # ИСПОЛЬЗУЕМ ИСПРАВЛЕННЫЙ ВЫЗОВ
+            primary_id_key = DataManager._get_primary_id_name(obj.__class__.__name__)
+
+            if key.endswith('_id') and key != primary_id_key:
+
+                target_class_name = DataManager._get_class_name_from_id_key(key)
+                if not target_class_name: continue
+
                 linked_obj = self.get(target_class_name, value)
 
                 if linked_obj:
-                    setattr(obj, key.replace('_id', ''), linked_obj)
+                    attr_name = key.replace('_id', '')  # 'genre_id' -> 'genre'
+                    setattr(obj, attr_name, linked_obj)
 
-            elif key.endswith('_ids'):
-                # Множественная связь (например, movie.actor_ids)
-                target_class_name = key.replace('_ids', '').title()
+            # --- 2. Восстановление списков (history_ids, reviews_ids, actors_ids) ---
+            elif key.endswith('_ids') and isinstance(value, list):
+
+                attr_name = key.replace('_ids', '')  # 'history_ids' -> 'history'
+                target_class_name = DataManager._get_class_name_from_id_key(key)  # 'history_ids' -> 'HistoryEntry'
+                if not target_class_name: continue
+
                 linked_list = []
                 for item_id in value:
                     linked_obj = self.get(target_class_name, item_id)
                     if linked_obj:
                         linked_list.append(linked_obj)
 
-                if linked_list:
-                    setattr(obj, key.replace('_ids', ''), linked_list)
+                if hasattr(obj, attr_name):
+                    setattr(obj, attr_name, linked_list)
 
-    # --- JSON СЕРИАЛИЗАЦИЯ/ДЕСЕРИАЛИЗАЦИЯ ---
+    # --- МЕТОДЫ СЕРИАЛИЗАЦИИ (БЕЗ ИЗМЕНЕНИЙ) ---
     def save_to_json(self, filepath: str):
-        """Сохраняет все объекты в JSON файл, используя метод to_dict() модели."""
-        # Убедитесь, что все объекты унаследованы от BaseModel с методом to_dict
         all_objects_data = [obj.to_dict() for obj in self._get_all_objects()]
         with open(filepath, "w", encoding="utf-8") as f:
             json.dump(all_objects_data, f, ensure_ascii=False, indent=4)
 
     def load_from_json(self, filepath: str):
-        """Загружает объекты из JSON файла и восстанавливает связи."""
         self.storage.clear()
-
         with open(filepath, "r", encoding="utf-8") as f:
             data = json.load(f)
-
         self._load_data(data)
 
-    # --- XML СЕРИАЛИЗАЦИЯ/ДЕСЕРИАЛИЗАЦИЯ ---
     def save_to_xml(self, filepath: str):
-        """Сохраняет все объекты в XML файл."""
         root = ET.Element("data")
         all_objects_data = [obj.to_dict() for obj in self._get_all_objects()]
-
         for obj_data in all_objects_data:
             class_name = obj_data.pop('__class__')
             element = ET.Element(class_name)
@@ -110,17 +141,14 @@ class DataManager:
                 child = ET.SubElement(element, key)
                 child.text = str(val) if not isinstance(val, list) else json.dumps(val)
             root.append(element)
-
         xml_str = minidom.parseString(ET.tostring(root)).toprettyxml(indent="   ")
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(xml_str)
 
     def load_from_xml(self, filepath: str):
-        """Загружает объекты из XML файла и восстанавливает связи."""
         self.storage.clear()
         tree = ET.parse(filepath)
         root = tree.getroot()
-
         data = []
         for element in root:
             item = {'__class__': element.tag}
@@ -133,34 +161,25 @@ class DataManager:
                 except (ValueError, TypeError, AttributeError, json.JSONDecodeError):
                     item[child.tag] = child.text
             data.append(item)
-
         self._load_data(data)
 
+    # --- ИСПРАВЛЕННЫЙ МЕТОД _LOAD_DATA ---
     def _load_data(self, data: list):
         # Шаг 1: Создаем все объекты без связей
         for item in data:
             class_name = item.get('__class__')
             if not class_name: continue
-
             cls = getattr(models, class_name, None)
             if not cls: continue
 
-            # Определяем имя первичного ID для этого класса
-            primary_id_name = f"{class_name.lower()}_id"
-            if class_name == 'HistoryEntry':
-                primary_id_name = 'history_id'
-            elif class_name == 'PaymentMethod':
-                primary_id_name = 'method_id'
-            elif class_name == 'SubscriptionPlan':
-                primary_id_name = 'plan_id'
+            # Используем унифицированный helper
+            primary_id_name = DataManager._get_primary_id_name(class_name)
 
             init_args = {}
             for k, v in item.items():
-                # 1. Если ключ является первичным ID (например, user_id), добавляем его.
                 if k == primary_id_name:
                     init_args[k] = v
-
-                # 2. Если ключ не является ID или списком ID и присутствует в конструкторе, добавляем его.
+                # ИСПРАВЛЕННАЯ ЛОГИКА ФИЛЬТРАЦИИ (оставляем 'history', 'reviews' и т.д.)
                 elif not k.endswith('_id') and not k.endswith('_ids') and k in cls.__init__.__code__.co_varnames:
                     init_args[k] = v
 
@@ -170,19 +189,13 @@ class DataManager:
             except DataValidationError as e:
                 print(f"Пропуск неверных данных: {e}")
 
-        # Шаг 2: Восстанавливаем связи (остается без изменений)
+        # Шаг 2: Восстанавливаем связи
         for item in data:
             class_name = item.get('__class__')
             if not class_name: continue
 
-            # Повторно определяем primary_id_name для поиска объекта
-            primary_id_name = f"{class_name.lower()}_id"
-            if class_name == 'HistoryEntry':
-                primary_id_name = 'history_id'
-            elif class_name == 'PaymentMethod':
-                primary_id_name = 'method_id'
-            elif class_name == 'SubscriptionPlan':
-                primary_id_name = 'plan_id'
+            # Используем унифицированный helper
+            primary_id_name = DataManager._get_primary_id_name(class_name)
 
             obj_id = item.get(primary_id_name)
             if obj_id is None: continue

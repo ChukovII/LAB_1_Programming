@@ -9,3 +9,4 @@ from .subscription import SubscriptionPlan
 from .recommendation import RecommendationSystem
 from .payment import PaymentMethod
 from .base_model import BaseModel
+#файл __init__ служит для создания из дириктории models в пакет

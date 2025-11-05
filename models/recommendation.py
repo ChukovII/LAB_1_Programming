@@ -1,4 +1,3 @@
-# movie_app/models/recommendation.py
 from typing import List
 from .user import User
 from .movie import Movie
@@ -7,7 +6,7 @@ from .base_model import BaseModel
 
 class RecommendationSystem(BaseModel):
     @staticmethod
-    def recommend_movies(user: User, available_movies: List[Movie]) -> List[Movie]:
+    def recommend_movies(user: User, available_movies: List[Movie]) -> List[Movie]: #List[Movie]) -> List[Movie] - означает, что вернется список типом класса Movie
         if not user.history:
             return []
 

@@ -1,9 +1,8 @@
-# movie_app/models/movie.py
 from typing import List
 from .genre import Genre
 from .director import Director
-from exceptions import DataValidationError
-from .base_model import BaseModel
+from exceptions import DataValidationError #Иди к корню проекта, найди модуль exceptions и возьми из него DataValidationError
+from .base_model import BaseModel #Оставайся в текущем пакете (models), найди модуль base_model и возьми из него BaseModel
 
 class Movie(BaseModel):
     def __init__(self, movie_id: int, title: str,
