@@ -1,4 +1,3 @@
-# movie_app/models/review.py
 from exceptions import DataValidationError
 from .base_model import BaseModel
 

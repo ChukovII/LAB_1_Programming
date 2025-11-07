@@ -7,10 +7,7 @@ from .base_model import BaseModel #Оставайся в текущем паке
 class Movie(BaseModel):
     def __init__(self, movie_id: int, title: str,
                  genre: 'Genre' = None, director: 'Director' = None):
-        # ... (логика валидации для movie_id и title)
 
-        # NOTE: Логика валидации для genre и director должна быть удалена,
-        # так как при десериализации они будут None.
         if not isinstance(movie_id, int) or movie_id <= 0:
             raise DataValidationError(field="movie_id", reason="must be a positive integer.")
         if not title or not isinstance(title, str) or not title.strip():

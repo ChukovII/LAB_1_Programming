@@ -1,5 +1,5 @@
 class DataValidationError(Exception):
-    """Собственное исключение для ошибок валидации данных."""
+    """Собственное исключение"""
     def __init__(self, field: str, reason: str):
         self.field = field
         self.reason = reason

@@ -15,7 +15,6 @@ def main():
         movie1 = Movie(movie_id=1, title="Terminator", genre=genre_action, director=director_cameron)
         movie2 = Movie(movie_id=2, title="True Lies", genre=genre_action, director=director_cameron)
 
-        # Установка связей "один-ко-многим"
         movie1.actors.append(actor_arnold)
         movie2.actors.append(actor_arnold)
 
@@ -60,7 +59,7 @@ def main():
 
     # Загрузка из XML
     manager_from_xml = DataManager()
-    manager_from_xml.load_from_xml(xml_filepath)  # <--- ВОТ ЗАГРУЗKA XML
+    manager_from_xml.load_from_xml(xml_filepath)
     print("Загрузка из XML...")
     loaded_movie1_xml = manager_from_xml.get("Movie", 1)
     if loaded_movie1_xml and loaded_movie1_xml.reviews:
